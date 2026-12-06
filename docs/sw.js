@@ -90,7 +90,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "8012591333cf131316ac4995a728c218"
   }, {
     "url": "index.html",
-    "revision": "73d4844dc17c1f653327c4b1a909cb0d"
+    "revision": "47cf10d46c1dafeef78ec0a0337ec27c"
   }, {
     "url": "favicon.svg",
     "revision": "6efb280e4a991a35e20c5021efb64ee4"
@@ -101,10 +101,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/sky_corre_cover_v2_1796567113335-JMFw_tLW.jpg",
     "revision": null
   }, {
-    "url": "assets/index-CM3Uc3Em.css",
+    "url": "assets/index-K4aHuSZM.css",
     "revision": null
   }, {
-    "url": "assets/index-BDkbov4-.js",
+    "url": "assets/index-DulcmXMs.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

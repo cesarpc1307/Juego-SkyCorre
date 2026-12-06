@@ -97,15 +97,34 @@ function createInitialFollowers(count: number, cols = GRID_COLS, startX = 5, sta
   return result;
 }
 
+function computeAdaptiveGrid(
+  stageSize: { width: number; height: number } | null,
+  isPortrait: boolean
+): { cols: number; rows: number } {
+  const fallbackW =
+    typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 56) : isPortrait ? 340 : 1200;
+  const fallbackH =
+    typeof window !== 'undefined' ? Math.max(240, window.innerHeight - 12) : isPortrait ? 760 : 720;
+
+  const w = stageSize && stageSize.width > 120 ? stageSize.width : fallbackW;
+  const h = stageSize && stageSize.height > 120 ? stageSize.height : fallbackH;
+  const aspect = Math.max(0.36, Math.min(2.4, w / h));
+  const targetCells = 275;
+
+  const cols = Math.max(10, Math.min(25, Math.round(Math.sqrt(targetCells * aspect))));
+  const rows = Math.max(10, Math.min(26, Math.round(cols / aspect)));
+  return { cols, rows };
+}
+
 export function useSnakeGame(
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
   resolutionPreset: ResolutionPreset = 'auto',
   controllerBlocked = false,
   leaderBreed: LeaderBreed = 'poodle',
-  isPortrait = false
+  isPortrait = false,
+  stageSize: { width: number; height: number } | null = null
 ) {
-  const gridCols = isPortrait ? GRID_ROWS : GRID_COLS;
-  const gridRows = isPortrait ? GRID_COLS : GRID_ROWS;
+  const { cols: gridCols, rows: gridRows } = computeAdaptiveGrid(stageSize, isPortrait);
   const gridDimsRef = useRef({ cols: gridCols, rows: gridRows });
   gridDimsRef.current = { cols: gridCols, rows: gridRows };
 
@@ -208,8 +227,8 @@ export function useSnakeGame(
 
   const spawnMudObstacles = (eng: InternalEngineState, count: number): MudObstacle[] => {
     const { cols, rows } = gridDimsRef.current;
-    const startX = Math.min(5, Math.floor(cols * 0.32));
-    const startY = 7;
+    const startX = Math.min(5, Math.max(3, Math.floor(cols * 0.32)));
+    const startY = Math.floor(rows / 2);
     const placed: MudObstacle[] = [];
     let attempts = 0;
     while (placed.length < count && attempts < 400) {
@@ -278,9 +297,9 @@ export function useSnakeGame(
     followerCount: number,
     scenarioChoice: ScenarioId
   ): void => {
-    const { cols } = gridDimsRef.current;
-    const startX = Math.min(5, Math.floor(cols * 0.32));
-    const startY = 7;
+    const { cols, rows } = gridDimsRef.current;
+    const startX = Math.min(5, Math.max(3, Math.floor(cols * 0.32)));
+    const startY = Math.floor(rows / 2);
 
     eng.level = levelNum;
     eng.startScenario = scenarioChoice;
@@ -311,9 +330,13 @@ export function useSnakeGame(
     }
   };
 
-  // Ajustar entidades si el jugador gira el celular/tablet entre vertical y horizontal
+  // Ajustar entidades si cambia el tamaño o la orientación de la pantalla
   useEffect(() => {
     const eng = engineRef.current;
+    if (eng.gameState === 'READY' && eng.collectedInLevel === 0) {
+      setupLevelBoard(eng, eng.level, eng.followers.length, eng.startScenario);
+      return;
+    }
     const clampCoord = (v: number, max: number) => ((v % max) + max) % max;
     eng.head = {
       x: clampCoord(eng.head.x, gridCols),

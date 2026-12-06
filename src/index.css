@@ -73,6 +73,14 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+.safe-pl {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.safe-pr {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
 .safe-p {
   padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
   padding-right: max(0.625rem, env(safe-area-inset-right, 0px));

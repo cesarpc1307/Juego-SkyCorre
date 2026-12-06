@@ -96,6 +96,17 @@ export default function App() {
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
   );
+  const [gameStageSize, setGameStageSize] = useState<{ width: number; height: number } | null>(
+    null
+  );
+
+  const handleStageResize = useCallback((width: number, height: number) => {
+    setGameStageSize((prev) =>
+      prev && Math.abs(prev.width - width) < 4 && Math.abs(prev.height - height) < 4
+        ? prev
+        : { width, height }
+    );
+  }, []);
 
   useEffect(() => {
     const updateOrientation = () => {
@@ -156,7 +167,8 @@ export default function App() {
     resolutionPreset,
     hasModalOpen || appStage !== 'game',
     leaderBreed,
-    isPortrait
+    isPortrait,
+    gameStageSize
   );
 
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => soundEngine.isUnlocked());
@@ -568,6 +580,7 @@ export default function App() {
             onQueueDirection={queueDirection}
             onToggleMute={handleAudioToggle}
             onOpenSettings={() => pushOverlay('settings')}
+            onStageResize={handleStageResize}
           />
         )}
       </div>
