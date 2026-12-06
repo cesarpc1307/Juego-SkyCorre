@@ -2,11 +2,12 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {createPwaPlugin} from './pwa.config.mjs';
 
 export default defineConfig(() => {
   return {
     base: './',
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), createPwaPlugin({devEnabled: true})],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

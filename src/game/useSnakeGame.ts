@@ -77,13 +77,14 @@ interface InternalEngineState {
   nextId: number;
   accumulatorMs: number;
   lastFrameMs: number;
+  pendingImmediateStep: boolean;
 }
 
-function createInitialFollowers(count: number): FollowerSegment[] {
+function createInitialFollowers(count: number, cols = GRID_COLS, startX = 5, startY = 7): FollowerSegment[] {
   const result: FollowerSegment[] = [];
   for (let i = 0; i < count; i++) {
-    const x = ((4 - i) % GRID_COLS + GRID_COLS) % GRID_COLS;
-    const y = 7;
+    const x = ((startX - 1 - i) % cols + cols) % cols;
+    const y = startY;
     result.push({
       x,
       y,
@@ -100,8 +101,14 @@ export function useSnakeGame(
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
   resolutionPreset: ResolutionPreset = 'auto',
   controllerBlocked = false,
-  leaderBreed: LeaderBreed = 'poodle'
+  leaderBreed: LeaderBreed = 'poodle',
+  isPortrait = false
 ) {
+  const gridCols = isPortrait ? GRID_ROWS : GRID_COLS;
+  const gridRows = isPortrait ? GRID_COLS : GRID_ROWS;
+  const gridDimsRef = useRef({ cols: gridCols, rows: gridRows });
+  gridDimsRef.current = { cols: gridCols, rows: gridRows };
+
   const [selectedStartScenario, setSelectedStartScenario] = useState<ScenarioId>('garden');
   const [muted, setMuted] = useState(false);
   const [musicEnabled, setMusicEnabled] = useState(true);
@@ -132,12 +139,12 @@ export function useSnakeGame(
     score: 0,
     highScore: loadHighScore(),
     collectedInLevel: 0,
-    head: { x: 5, y: 7, prevX: 5, prevY: 7 },
+    head: { x: 4, y: 7, prevX: 4, prevY: 7 },
     direction: 'RIGHT',
     directionQueue: [],
-    followers: createInitialFollowers(2),
+    followers: createInitialFollowers(2, gridCols, 4, 7),
     pendingGrowth: 0,
-    collectibles: [{ id: 1, type: 'bone', x: 13, y: 7, spawnedAt: 0 }],
+    collectibles: [{ id: 1, type: 'bone', x: Math.min(11, gridCols - 2), y: 7, spawnedAt: 0 }],
     obstacles: [],
     particles: [],
     callouts: [],
@@ -149,6 +156,7 @@ export function useSnakeGame(
     nextId: 2,
     accumulatorMs: 0,
     lastFrameMs: 0,
+    pendingImmediateStep: false,
   });
 
   const buildHudSnapshot = (eng: InternalEngineState): GameHudSnapshot => {
@@ -199,16 +207,19 @@ export function useSnakeGame(
   };
 
   const spawnMudObstacles = (eng: InternalEngineState, count: number): MudObstacle[] => {
+    const { cols, rows } = gridDimsRef.current;
+    const startX = Math.min(5, Math.floor(cols * 0.32));
+    const startY = 7;
     const placed: MudObstacle[] = [];
     let attempts = 0;
     while (placed.length < count && attempts < 400) {
       attempts++;
-      const x = 1 + Math.floor(Math.random() * (GRID_COLS - 2));
-      const y = 1 + Math.floor(Math.random() * (GRID_ROWS - 2));
+      const x = 1 + Math.floor(Math.random() * Math.max(1, cols - 2));
+      const y = 1 + Math.floor(Math.random() * Math.max(1, rows - 2));
 
       // Keep starting lane & immediate area clear
-      const nearStart = Math.abs(x - 5) <= 3 && Math.abs(y - 7) <= 2;
-      const aheadLane = y === 7 && x >= 3 && x <= 11;
+      const nearStart = Math.abs(x - startX) <= 3 && Math.abs(y - startY) <= 2;
+      const aheadLane = y === startY && x >= Math.max(1, startX - 2) && x <= Math.min(cols - 2, startX + 6);
       if (nearStart || aheadLane) continue;
 
       // Avoid clumping mud puddles directly next to each other
@@ -241,12 +252,13 @@ export function useSnakeGame(
     forceBone = false,
     forcedType?: CollectibleType
   ): void => {
+    const { cols, rows } = gridDimsRef.current;
     const levelDef = getLevelDefinition(eng.level, eng.startScenario);
     let attempts = 0;
     while (attempts < 300) {
       attempts++;
-      const x = Math.floor(Math.random() * GRID_COLS);
-      const y = Math.floor(Math.random() * GRID_ROWS);
+      const x = Math.floor(Math.random() * cols);
+      const y = Math.floor(Math.random() * rows);
       if (isCellOccupied(eng, x, y, true)) continue;
 
       eng.collectibles.push({
@@ -266,13 +278,17 @@ export function useSnakeGame(
     followerCount: number,
     scenarioChoice: ScenarioId
   ): void => {
+    const { cols } = gridDimsRef.current;
+    const startX = Math.min(5, Math.floor(cols * 0.32));
+    const startY = 7;
+
     eng.level = levelNum;
     eng.startScenario = scenarioChoice;
     eng.collectedInLevel = 0;
-    eng.head = { x: 5, y: 7, prevX: 5, prevY: 7 };
+    eng.head = { x: startX, y: startY, prevX: startX, prevY: startY };
     eng.direction = 'RIGHT';
     eng.directionQueue = [];
-    eng.followers = createInitialFollowers(followerCount);
+    eng.followers = createInitialFollowers(followerCount, cols, startX, startY);
     eng.pendingGrowth = 0;
     eng.collectibles = [];
     eng.obstacles = [];
@@ -282,6 +298,7 @@ export function useSnakeGame(
     eng.deathReason = null;
     eng.warpBeaconUntilMs = 0;
     eng.accumulatorMs = 0;
+    eng.pendingImmediateStep = false;
 
     const levelDef = getLevelDefinition(levelNum, scenarioChoice);
     eng.obstacles = spawnMudObstacles(eng, levelDef.mudCount);
@@ -293,6 +310,35 @@ export function useSnakeGame(
       spawnCollectible(eng, false, 'heart');
     }
   };
+
+  // Ajustar entidades si el jugador gira el celular/tablet entre vertical y horizontal
+  useEffect(() => {
+    const eng = engineRef.current;
+    const clampCoord = (v: number, max: number) => ((v % max) + max) % max;
+    eng.head = {
+      x: clampCoord(eng.head.x, gridCols),
+      y: clampCoord(eng.head.y, gridRows),
+      prevX: clampCoord(eng.head.prevX, gridCols),
+      prevY: clampCoord(eng.head.prevY, gridRows),
+    };
+    eng.followers = eng.followers.map((f) => ({
+      ...f,
+      x: clampCoord(f.x, gridCols),
+      y: clampCoord(f.y, gridRows),
+      prevX: clampCoord(f.prevX, gridCols),
+      prevY: clampCoord(f.prevY, gridRows),
+    }));
+    eng.obstacles = eng.obstacles.map((o) => ({
+      ...o,
+      x: Math.min(gridCols - 2, Math.max(1, o.x)),
+      y: Math.min(gridRows - 2, Math.max(1, o.y)),
+    }));
+    eng.collectibles = eng.collectibles.map((c) => ({
+      ...c,
+      x: clampCoord(c.x, gridCols),
+      y: clampCoord(c.y, gridRows),
+    }));
+  }, [gridCols, gridRows]);
 
   const startNewGame = useCallback(
     (scenarioOverride?: ScenarioId) => {
@@ -307,9 +353,9 @@ export function useSnakeGame(
       eng.heartRecoveryActive = false;
       eng.lastCollectibleLabel = null;
       setupLevelBoard(eng, 1, 2, scenario);
-      eng.gameState = 'PLAYING';
+      eng.gameState = 'READY';
+      eng.lastFrameMs = performance.now();
       soundEngine.unlock();
-      soundEngine.playGameStart();
       soundEngine.startMusic(scenario, 'playing');
       syncHud();
     },
@@ -339,11 +385,10 @@ export function useSnakeGame(
     eng.lives = eng.maxLives;
     eng.heartRecoveryActive = false;
     setupLevelBoard(eng, nextLvl, carryFollowers, eng.startScenario);
-    eng.gameState = 'PLAYING';
+    eng.gameState = 'READY';
     eng.lastFrameMs = performance.now();
     const nextDef = getLevelDefinition(nextLvl, eng.startScenario);
     soundEngine.unlock();
-    soundEngine.playGameStart();
     soundEngine.startMusic(nextDef.scenario, 'playing');
     syncHud();
   }, [syncHud]);
@@ -356,11 +401,10 @@ export function useSnakeGame(
     }
     const carryFollowers = Math.min(eng.followers.length, 4);
     setupLevelBoard(eng, eng.level, carryFollowers, eng.startScenario);
-    eng.gameState = 'PLAYING';
+    eng.gameState = 'READY';
     eng.lastFrameMs = performance.now();
     const currDef = getLevelDefinition(eng.level, eng.startScenario);
     soundEngine.unlock();
-    soundEngine.playGameStart();
     soundEngine.startMusic(currDef.scenario, 'playing');
     syncHud();
   }, [syncHud]);
@@ -398,6 +442,23 @@ export function useSnakeGame(
 
   const queueDirection = useCallback((nextDir: Direction) => {
     const eng = engineRef.current;
+    if (eng.gameState === 'READY') {
+      if (!isOpposite(nextDir, eng.direction)) {
+        eng.direction = nextDir;
+      }
+      eng.directionQueue = [];
+      eng.gameState = 'PLAYING';
+      eng.pendingImmediateStep = true;
+      eng.lastFrameMs = performance.now();
+      eng.accumulatorMs = 0;
+      const levelDef = getLevelDefinition(eng.level, eng.startScenario);
+      soundEngine.unlock();
+      soundEngine.playGameStart();
+      soundEngine.startMusic(levelDef.scenario, 'playing');
+      syncHud();
+      return;
+    }
+
     if (eng.gameState !== 'PLAYING') return;
     const lastPlanned =
       eng.directionQueue.length > 0
@@ -409,7 +470,7 @@ export function useSnakeGame(
       eng.directionQueue.push(nextDir);
       soundEngine.playTurnWoosh();
     }
-  }, []);
+  }, [syncHud]);
 
   const toggleMute = useCallback(() => {
     soundEngine.unlock();
@@ -468,7 +529,7 @@ export function useSnakeGame(
       }
 
       const eng = engineRef.current;
-      if (eng.gameState !== 'PLAYING') {
+      if (eng.gameState !== 'PLAYING' && eng.gameState !== 'READY') {
         return;
       }
 
@@ -552,8 +613,9 @@ export function useSnakeGame(
       color: string,
       subtext?: string
     ) => {
+      const { cols } = gridDimsRef.current;
       eng.callouts.push({
-        x: Math.max(46, Math.min(GRID_COLS * CELL_SIZE - 46, (gridX + 0.5) * CELL_SIZE)),
+        x: Math.max(46, Math.min(cols * CELL_SIZE - 46, (gridX + 0.5) * CELL_SIZE)),
         y: Math.max(28, (gridY + 0.2) * CELL_SIZE),
         text,
         subtext,
@@ -568,10 +630,11 @@ export function useSnakeGame(
         eng.direction = eng.directionQueue.shift()!;
       }
 
+      const { cols, rows } = gridDimsRef.current;
       const { dx, dy } = directionDelta(eng.direction);
       // Continuidad de bordes y esquinas (teletransporte al extremo opuesto)
-      const nextX = ((eng.head.x + dx) % GRID_COLS + GRID_COLS) % GRID_COLS;
-      const nextY = ((eng.head.y + dy) % GRID_ROWS + GRID_ROWS) % GRID_ROWS;
+      const nextX = ((eng.head.x + dx) % cols + cols) % cols;
+      const nextY = ((eng.head.y + dy) % rows + rows) % rows;
 
       // Mud puddle collision
       if (eng.obstacles.some((o) => o.x === nextX && o.y === nextY)) {
@@ -820,7 +883,12 @@ export function useSnakeGame(
       const effectiveStepMs = levelDef.stepIntervalMs * speedMod;
 
       if (eng.gameState === 'PLAYING') {
-        eng.accumulatorMs += dtMs;
+        if (eng.pendingImmediateStep) {
+          eng.pendingImmediateStep = false;
+          eng.accumulatorMs = effectiveStepMs;
+        } else {
+          eng.accumulatorMs += dtMs;
+        }
         while (eng.accumulatorMs >= effectiveStepMs && eng.gameState === 'PLAYING') {
           eng.accumulatorMs -= effectiveStepMs;
           advanceOneStep(eng, nowMs);
@@ -841,8 +909,9 @@ export function useSnakeGame(
                   ? 3
                   : Math.max(window.devicePixelRatio || 1, 1.5);
 
-          const logicalW = GRID_COLS * CELL_SIZE;
-          const logicalH = GRID_ROWS * CELL_SIZE;
+          const { cols, rows } = gridDimsRef.current;
+          const logicalW = cols * CELL_SIZE;
+          const logicalH = rows * CELL_SIZE;
           const targetW = Math.round(logicalW * renderScale);
           const targetH = Math.round(logicalH * renderScale);
 
@@ -859,6 +928,8 @@ export function useSnakeGame(
           renderFullGameFrame(ctx, {
             scenario: levelDef.scenario,
             leaderBreed: leaderBreedRef.current,
+            gridCols: cols,
+            gridRows: rows,
             head: eng.head,
             direction: eng.direction,
             followers: eng.followers,
@@ -884,6 +955,8 @@ export function useSnakeGame(
 
   return {
     hud,
+    gridCols,
+    gridRows,
     selectedStartScenario,
     muted,
     musicEnabled,

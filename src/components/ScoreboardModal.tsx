@@ -4,6 +4,7 @@ import type { LocalPlayerProfile, ScoreRecord } from '../game/types';
 
 interface ScoreboardModalProps {
   isOpen: boolean;
+  isTopLayer?: boolean;
   onClose: () => void;
   records: ScoreRecord[];
   profiles: LocalPlayerProfile[];
@@ -20,6 +21,7 @@ function escapeCsvCell(value: string | number): string {
 
 export function ScoreboardModal({
   isOpen,
+  isTopLayer = true,
   onClose,
   records,
   profiles,
@@ -63,21 +65,25 @@ export function ScoreboardModal({
 
   return (
     <div
-      data-focus-scope="modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2.5 backdrop-blur-[2px] sm:p-4"
+      data-focus-scope={isTopLayer && !confirmClearOpen ? 'modal' : 'modal-inactive'}
+      inert={!isTopLayer || undefined}
+      className="safe-p fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="scoreboard-modal-title"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl">
+      <div
+        inert={confirmClearOpen || undefined}
+        className="flex max-h-[92dvh] w-full max-w-3xl tv-large:max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl"
+      >
         {/* Cabecera fija con botón Atrás visible */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-900/10 px-4 py-3 sm:px-6 sm:py-3.5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-900/10 px-4 py-3 sm:px-6 sm:py-3.5 compact-tablet:py-2.5 short-landscape:py-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Trophy className="h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
             <div className="min-w-0">
               <h2
                 id="scoreboard-modal-title"
-                className="truncate text-lg font-bold text-slate-900 sm:text-xl"
+                className="truncate text-lg font-bold text-slate-900 sm:text-xl tv-large:text-2xl compact-tablet:text-base"
               >
                 Registros y Récords
               </h2>
@@ -89,7 +95,7 @@ export function ScoreboardModal({
             data-default-focus="true"
             onClick={onClose}
             aria-label="Volver atrás"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex h-10 compact-tablet:h-9 short-landscape:h-8 tv-large:h-11 items-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 text-xs tv-large:text-sm font-bold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Atrás</span>
@@ -166,7 +172,7 @@ export function ScoreboardModal({
         </div>
 
         {/* Lista adaptable (tarjetas sin scroll horizontal en móvil + tabla limpia en tablet/PC) */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5">
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5">
           {filteredRecords.length === 0 ? (
             <div className="rounded-xl border border-slate-900/10 bg-slate-50 py-8 text-center">
               <p className="text-sm font-semibold text-slate-700">
@@ -248,11 +254,11 @@ export function ScoreboardModal({
         </div>
 
         {/* Pie fijo */}
-        <div className="flex shrink-0 justify-end border-t border-slate-900/10 bg-slate-50/70 px-4 py-3 sm:px-6">
+        <div className="flex shrink-0 justify-end border-t border-slate-900/10 bg-slate-50/70 px-4 py-3 sm:px-6 compact-tablet:py-2">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-amber-700 px-5 text-xs font-bold text-white transition-colors hover:bg-amber-800 whitespace-nowrap cursor-pointer sm:h-11 sm:text-sm"
+            className="inline-flex h-10 compact-tablet:h-9 items-center gap-2 rounded-xl bg-amber-700 px-5 text-xs font-bold text-white transition-colors hover:bg-amber-800 whitespace-nowrap cursor-pointer sm:h-11 sm:text-sm tv-large:text-base"
           >
             <ArrowLeft className="h-4 w-4" />
             <span>Volver al menú</span>
@@ -262,8 +268,8 @@ export function ScoreboardModal({
 
       {confirmClearOpen && (
         <div
-          data-focus-scope="modal"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]"
+          data-focus-scope={isTopLayer ? 'modal' : 'modal-inactive'}
+          className="safe-p fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 backdrop-blur-[2px]"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-clear-scoreboard-title"

@@ -45,25 +45,25 @@ export function ArtGalleryView({
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#f6f5f0] text-slate-900">
       {/* Barra superior fija con botón Atrás y pestañas para control remoto */}
-      <div className="shrink-0 border-b border-slate-900/10 bg-white">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6 lg:px-10 sm:py-3">
-          <div className="flex items-center gap-2.5">
+      <div className="safe-pt safe-px shrink-0 border-b border-slate-900/10 bg-white">
+        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 sm:px-6 lg:px-10 sm:py-3 compact-tablet:py-2 short-landscape:py-1.5 tv-large:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               data-default-focus="true"
               onClick={onBackToGame}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+              className="inline-flex h-9 sm:h-10 compact-tablet:h-9 short-landscape:h-8 tv-large:h-11 shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 text-xs tv-large:text-sm font-bold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Atrás</span>
             </button>
-            <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-xl">
+            <h1 className="min-w-0 truncate text-base font-bold tracking-tight text-slate-900 sm:text-xl tv-large:text-2xl compact-tablet:text-base short-landscape:text-sm">
               Escenarios y Arte
             </h1>
           </div>
 
           <div
-            className="grid w-full grid-cols-3 gap-1.5 sm:w-auto"
+            className="grid w-full min-w-0 grid-cols-3 gap-1.5 sm:w-auto shrink-0"
             role="tablist"
             aria-label="Secciones de arte"
           >
@@ -77,14 +77,14 @@ export function ArtGalleryView({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer sm:h-10 sm:text-sm ${
+                  className={`flex h-9 min-w-0 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer sm:h-10 compact-tablet:h-9 tv-large:h-11 sm:gap-1.5 sm:px-3.5 sm:text-sm tv-large:text-base short-landscape:h-8 ${
                     selected
                       ? 'border-amber-700 bg-amber-700 text-white shadow-xs'
                       : 'border-slate-900/10 bg-slate-50 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  <span className="truncate">{tab.label}</span>
                 </button>
               );
             })}
@@ -92,36 +92,40 @@ export function ArtGalleryView({
         </div>
       </div>
 
-      {/* Contenido adaptable por pestaña */}
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 min-h-0 flex-col justify-center overflow-y-auto px-3 py-3 sm:px-6 lg:px-10 sm:py-5">
+      {/* Contenido adaptable por pestaña (my-auto evita recortar arriba en móviles cortos) */}
+      <div className="safe-pb safe-px flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-3 py-3 sm:px-6 lg:px-10 sm:py-4 compact-tablet:py-2.5 short-landscape:py-2 tv-large:py-6">
+        <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[1680px] flex-col">
+          <div className="my-auto w-full min-w-0">
         {activeTab === 'scenarios' && (
-          <div className="grid gap-3 md:grid-cols-3 sm:gap-5">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2 md:grid-cols-3 min-[600px]:landscape:grid-cols-3 sm:gap-4 compact-tablet:gap-2.5 short-landscape:gap-2.5 tv-large:gap-6">
             {SCENARIO_ORDER.map((id) => {
               const sc = SCENARIOS[id];
               return (
                 <div
                   key={id}
-                  className="flex flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-xs"
+                  className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-xs"
                 >
-                  <div className="flex items-center justify-center bg-slate-100 p-2 sm:p-3">
-                    <LiveAssetPreview
-                      asset={{ kind: 'scenario', scenario: id, leaderBreed }}
-                      width={320}
-                      height={190}
-                      className="h-28 w-full rounded-lg border border-slate-900/10 object-cover sm:h-40 md:h-44"
-                    />
+                  <div className="flex min-w-0 items-center justify-center bg-slate-100 p-2 sm:p-2.5 compact-tablet:p-1.5 short-landscape:p-1.5">
+                    <div className="relative h-28 w-full overflow-hidden rounded-lg border border-slate-900/10 sm:h-32 md:h-36 compact-tablet:h-24 short-landscape:h-24 tv-large:h-48">
+                      <LiveAssetPreview
+                        asset={{ kind: 'scenario', scenario: id, leaderBreed }}
+                        width={320}
+                        height={190}
+                        className="absolute inset-0 h-full w-full"
+                      />
+                    </div>
                   </div>
-                  <div className="flex flex-1 items-center justify-between gap-3 p-3.5 sm:flex-col sm:items-stretch sm:p-4">
+                  <div className="flex min-w-0 flex-1 items-center justify-between gap-3 p-3 sm:flex-col sm:items-stretch sm:p-3.5 compact-tablet:p-2.5 tv-large:p-5">
                     <div className="min-w-0">
-                      <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+                      <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base tv-large:text-xl">
                         {sc.name}
                       </h2>
-                      <p className="mt-0.5 text-xs text-slate-600 line-clamp-2">{sc.subtitle}</p>
+                      <p className="mt-0.5 text-xs tv-large:text-sm text-slate-600 line-clamp-2">{sc.subtitle}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onPlayScenario(id)}
-                      className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-3.5 text-xs font-bold text-white transition-colors hover:bg-amber-800 whitespace-nowrap cursor-pointer sm:mt-3"
+                      className="inline-flex h-10 compact-tablet:h-9 tv-large:h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-3.5 text-xs tv-large:text-base font-bold text-white transition-colors hover:bg-amber-800 whitespace-nowrap cursor-pointer sm:mt-2 compact-tablet:mt-1"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span>Jugar aquí</span>
@@ -134,12 +138,12 @@ export function ArtGalleryView({
         )}
 
         {activeTab === 'dogs' && (
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 sm:text-base">
+          <div className="space-y-4 compact-tablet:space-y-2.5 min-w-0">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 sm:text-base tv-large:text-xl">
                 Elige a Sky o a cualquiera de las 5 razas populares
               </h2>
-              <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+              <div className="mt-2.5 compact-tablet:mt-1.5 grid min-w-0 grid-cols-2 gap-2 sm:gap-2.5 md:grid-cols-3 min-[600px]:landscape:grid-cols-3 tv-large:gap-4">
                 {LEADER_BREEDS.map((breed) => {
                   const spec = LEADER_BREED_SPECS[breed];
                   const active = leaderBreed === breed;
@@ -148,32 +152,30 @@ export function ArtGalleryView({
                       key={breed}
                       type="button"
                       onClick={() => onSelectLeaderBreed(breed)}
-                      className={`flex items-center justify-between gap-2.5 rounded-2xl border p-2.5 text-left transition-colors cursor-pointer sm:p-3.5 ${
+                      className={`relative flex min-w-0 items-center gap-2 rounded-2xl border p-2.5 text-left transition-colors cursor-pointer sm:gap-2.5 sm:p-3 compact-tablet:p-2 tv-large:p-4 ${
                         active
                           ? 'border-amber-700 bg-amber-50 ring-1 ring-amber-700/20'
                           : 'border-slate-900/10 bg-white hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-100/75 sm:h-13 sm:w-13">
-                          <LiveAssetPreview
-                            asset={{ kind: 'leader', breed }}
-                            width={46}
-                            height={46}
-                          />
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100/75 sm:h-11 sm:w-11 compact-tablet:h-9 compact-tablet:w-9 tv-large:h-14 tv-large:w-14">
+                        <LiveAssetPreview
+                          asset={{ kind: 'leader', breed }}
+                          width={38}
+                          height={38}
+                        />
+                      </div>
+                      <div className="min-w-0 pr-5">
+                        <div className="truncate text-xs font-bold text-slate-900 sm:text-sm tv-large:text-lg">
+                          {spec.shortName}
                         </div>
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-slate-900 sm:text-sm">
-                            {spec.shortName}
-                          </div>
-                          <div className="truncate text-[11px] text-slate-500">
-                            {breed === 'poodle' ? 'Perrita líder' : 'Raza popular'}
-                          </div>
+                        <div className="truncate text-[11px] tv-large:text-sm text-slate-500">
+                          {breed === 'poodle' ? 'Perrita líder' : 'Raza popular'}
                         </div>
                       </div>
                       {active && (
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-700 text-white">
-                          <Check className="h-3.5 w-3.5" />
+                        <span className="absolute top-2 right-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-700 text-white">
+                          <Check className="h-3 w-3" />
                         </span>
                       )}
                     </button>
@@ -182,15 +184,15 @@ export function ArtGalleryView({
               </div>
             </div>
 
-            <div className="border-t border-slate-900/10 pt-3">
-              <h3 className="text-xs font-bold text-slate-700 sm:text-sm">
+            <div className="border-t border-slate-900/10 pt-3 compact-tablet:pt-2 min-w-0">
+              <h3 className="text-xs font-bold text-slate-700 sm:text-sm tv-large:text-base">
                 Amigos que se unen a la manada
               </h3>
-              <div className="mt-2 grid grid-cols-5 gap-2">
+              <div className="mt-2 compact-tablet:mt-1.5 grid min-w-0 grid-cols-3 gap-2 sm:grid-cols-5 tv-large:gap-3">
                 {PUP_BREEDS.map((breed, idx) => (
                   <div
                     key={breed}
-                    className="flex flex-col items-center rounded-xl border border-slate-900/10 bg-white p-2 text-center"
+                    className="flex min-w-0 flex-col items-center rounded-xl border border-slate-900/10 bg-white p-2 compact-tablet:p-1.5 tv-large:p-3 text-center"
                   >
                     <LiveAssetPreview
                       asset={{
@@ -198,10 +200,10 @@ export function ArtGalleryView({
                         breed,
                         collarColor: PUP_COLLAR_COLORS[idx % PUP_COLLAR_COLORS.length],
                       }}
-                      width={42}
-                      height={42}
+                      width={40}
+                      height={40}
                     />
-                    <span className="mt-1 truncate w-full text-[11px] font-semibold text-slate-700">
+                    <span className="mt-1 truncate w-full text-[11px] tv-large:text-sm font-semibold text-slate-700">
                       {BREED_LABELS[breed]}
                     </span>
                   </div>
@@ -212,15 +214,15 @@ export function ArtGalleryView({
         )}
 
         {activeTab === 'items' && (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+          <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 min-[600px]:landscape:grid-cols-3 sm:gap-3.5 compact-tablet:gap-2.5 tv-large:gap-5">
             {(['bone', 'duck', 'frisbee', 'teddy', 'heart'] as const).map((type) => {
               const spec = COLLECTIBLE_SPECS[type];
               return (
                 <div
                   key={type}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white p-3 sm:p-4"
+                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-900/10 bg-white p-3 sm:p-4 compact-tablet:p-2.5 tv-large:p-5"
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 sm:h-12 sm:w-12">
                       <LiveAssetPreview
                         asset={{ kind: 'collectible', type }}
@@ -245,8 +247,8 @@ export function ArtGalleryView({
               );
             })}
 
-            <div className="flex flex-col justify-between rounded-2xl border border-rose-700/20 bg-white p-3 sm:p-4">
-              <div className="flex items-center gap-2.5">
+            <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-rose-700/20 bg-white p-3 sm:p-4 compact-tablet:p-2.5 tv-large:p-5">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-stone-100 sm:h-12 sm:w-12">
                   <LiveAssetPreview
                     asset={{ kind: 'mud', scenario: 'garden' }}
@@ -267,6 +269,8 @@ export function ArtGalleryView({
             </div>
           </div>
         )}
+          </div>
+        </div>
       </div>
     </div>
   );

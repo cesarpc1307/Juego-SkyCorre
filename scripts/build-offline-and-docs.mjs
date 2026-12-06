@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
+import { createPwaPlugin } from '../pwa.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -13,9 +14,15 @@ const docsDir = path.resolve(rootDir, 'docs');
 async function buildAll() {
   // 1. Generar carpeta docs/ lista para GitHub Pages (Deploy from branch: main /docs)
   await build({
+    configFile: false,
     root: rootDir,
     base: './',
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), createPwaPlugin({ devEnabled: false })],
+    resolve: {
+      alias: {
+        '@': rootDir,
+      },
+    },
     build: {
       outDir: docsDir,
       emptyOutDir: true,
@@ -24,9 +31,15 @@ async function buildAll() {
 
   // 2. Generar compilado IIFE en un solo bloque para SkyCorre-Local.html (funciona con doble clic file://)
   await build({
+    configFile: false,
     root: rootDir,
     base: './',
     plugins: [react(), tailwindcss()],
+    resolve: {
+      alias: {
+        '@': rootDir,
+      },
+    },
     build: {
       outDir: tmpOfflineDir,
       emptyOutDir: true,

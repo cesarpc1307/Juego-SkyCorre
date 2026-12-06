@@ -5,6 +5,7 @@
 
 export type GameState =
   | 'TITLE_MENU'
+  | 'READY'
   | 'PLAYING'
   | 'PAUSED'
   | 'LIFE_LOST'

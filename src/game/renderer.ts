@@ -1349,6 +1349,8 @@ export function renderFullGameFrame(
   params: {
     scenario: ScenarioId;
     leaderBreed?: LeaderBreed;
+    gridCols?: number;
+    gridRows?: number;
     head: { x: number; y: number; prevX: number; prevY: number };
     direction: Direction;
     followers: FollowerSegment[];
@@ -1365,6 +1367,8 @@ export function renderFullGameFrame(
   const {
     scenario,
     leaderBreed = 'poodle',
+    gridCols = GRID_COLS,
+    gridRows = GRID_ROWS,
     head,
     direction,
     followers,
@@ -1381,7 +1385,7 @@ export function renderFullGameFrame(
   const t = Math.max(0, Math.min(1, progress));
 
   // Capa 1: Escenario
-  drawScenarioBackground(ctx, scenario, GRID_COLS, GRID_ROWS, CELL_SIZE, timeMs);
+  drawScenarioBackground(ctx, scenario, gridCols, gridRows, CELL_SIZE, timeMs);
 
   // Capa 2: Obstáculos (charcos de lodo)
   for (const obs of obstacles) {
@@ -1396,29 +1400,29 @@ export function renderFullGameFrame(
   // Capa 4: Amigos perritos (duplicados en ambos lados al cruzar un borde para no perderse)
   for (let i = followers.length - 1; i >= 0; i--) {
     const seg = followers[i];
-    const ix = toroidalInterp(seg.prevX, seg.x, GRID_COLS, t);
-    const iy = toroidalInterp(seg.prevY, seg.y, GRID_ROWS, t);
+    const ix = toroidalInterp(seg.prevX, seg.x, gridCols, t);
+    const iy = toroidalInterp(seg.prevY, seg.y, gridRows, t);
 
     const target = i === 0 ? head : followers[i - 1];
-    const targetIx = toroidalInterp(target.prevX, target.x, GRID_COLS, t);
-    const targetIy = toroidalInterp(target.prevY, target.y, GRID_ROWS, t);
+    const targetIx = toroidalInterp(target.prevX, target.x, gridCols, t);
+    const targetIy = toroidalInterp(target.prevY, target.y, gridRows, t);
 
-    const dx = toroidalDelta(ix, targetIx, GRID_COLS);
-    const dy = toroidalDelta(iy, targetIy, GRID_ROWS);
+    const dx = toroidalDelta(ix, targetIx, gridCols);
+    const dy = toroidalDelta(iy, targetIy, gridRows);
     const segAngle =
       Math.abs(dx) + Math.abs(dy) > 0.01 ? Math.atan2(dy, dx) : directionToAngle(direction);
 
-    for (const [ox, oy] of getWrapOffsets(ix, iy, GRID_COLS, GRID_ROWS)) {
+    for (const [ox, oy] of getWrapOffsets(ix, iy, gridCols, gridRows)) {
       drawPuppyFollower(ctx, seg, ix + ox, iy + oy, segAngle, i, CELL_SIZE, timeMs);
     }
   }
 
   // Capa 5: Perrito líder protagonista (con halo guía y continuidad perfecta en bordes)
-  const headIx = toroidalInterp(head.prevX, head.x, GRID_COLS, t);
-  const headIy = toroidalInterp(head.prevY, head.y, GRID_ROWS, t);
+  const headIx = toroidalInterp(head.prevX, head.x, gridCols, t);
+  const headIy = toroidalInterp(head.prevY, head.y, gridRows, t);
   const showStrongBeacon = followers.length >= 6 || timeMs < warpBeaconUntilMs;
 
-  for (const [ox, oy] of getWrapOffsets(headIx, headIy, GRID_COLS, GRID_ROWS)) {
+  for (const [ox, oy] of getWrapOffsets(headIx, headIy, gridCols, gridRows)) {
     drawLeaderBeacon(ctx, headIx + ox, headIy + oy, direction, CELL_SIZE, timeMs, showStrongBeacon);
     drawLeaderHead(
       ctx,

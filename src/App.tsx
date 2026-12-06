@@ -21,6 +21,7 @@ import { useSnakeGame } from './game/useSnakeGame';
 
 type AppStage = 'cover' | 'hub' | 'game';
 type HubSubView = 'home' | 'art' | 'layers';
+type OverlayId = 'settings' | 'scoreboard' | 'exitConfirm';
 
 const STORAGE_PLAYER_KEY = 'sky_corre_player_name';
 const STORAGE_RECENT_PLAYERS_KEY = 'sky_corre_recent_players';
@@ -57,9 +58,7 @@ function saveStorageJson(key: string, value: unknown): void {
 export default function App() {
   const [appStage, setAppStage] = useState<AppStage>('cover');
   const [hubSubView, setHubSubView] = useState<HubSubView>('home');
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [scoreboardOpen, setScoreboardOpen] = useState(false);
-  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const [overlayStack, setOverlayStack] = useState<OverlayId[]>([]);
 
   const [playerName, setPlayerName] = useState<string>(
     () => readStorageString(STORAGE_PLAYER_KEY) || ''
@@ -94,14 +93,49 @@ export default function App() {
     }
   });
 
+  const [isPortrait, setIsPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
+  );
+
+  useEffect(() => {
+    const updateOrientation = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth);
+    };
+    updateOrientation();
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+    return () => {
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+    };
+  }, []);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const currentRunIdRef = useRef<string | null>(null);
   const countedRunIdsRef = useRef<Set<string>>(new Set());
 
-  const hasModalOpen = settingsOpen || scoreboardOpen || exitConfirmOpen;
+  const topOverlay = overlayStack[overlayStack.length - 1] ?? null;
+  const hasModalOpen = overlayStack.length > 0;
+  const settingsOpen = overlayStack.includes('settings');
+  const scoreboardOpen = overlayStack.includes('scoreboard');
+  const exitConfirmOpen = topOverlay === 'exitConfirm';
+
+  const pushOverlay = useCallback((id: OverlayId) => {
+    setOverlayStack((prev) => (prev[prev.length - 1] === id ? prev : [...prev, id]));
+  }, []);
+
+  const popOverlay = useCallback(() => {
+    setOverlayStack((prev) => prev.slice(0, -1));
+  }, []);
+
+  const clearOverlays = useCallback(() => {
+    setOverlayStack([]);
+  }, []);
 
   const {
     hud,
+    gridCols,
+    gridRows,
     selectedStartScenario,
     muted,
     musicEnabled,
@@ -121,7 +155,8 @@ export default function App() {
     canvasRef,
     resolutionPreset,
     hasModalOpen || appStage !== 'game',
-    leaderBreed
+    leaderBreed,
+    isPortrait
   );
 
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => soundEngine.isUnlocked());
@@ -162,45 +197,44 @@ export default function App() {
   }, []);
 
   const handleExitToHub = useCallback(() => {
-    setExitConfirmOpen(false);
+    clearOverlays();
     returnToMenu();
     setAppStage('hub');
     setHubSubView('home');
-  }, [returnToMenu]);
+  }, [clearOverlays, returnToMenu]);
 
   const handleRequestExitPrompt = useCallback(() => {
     if (hud.gameState === 'PLAYING') {
       pauseGame();
     }
-    setExitConfirmOpen(true);
-  }, [hud.gameState, pauseGame]);
+    pushOverlay('exitConfirm');
+  }, [hud.gameState, pauseGame, pushOverlay]);
 
   const handleCancelExitPrompt = useCallback(() => {
-    setExitConfirmOpen(false);
+    setOverlayStack((prev) => prev.filter((id) => id !== 'exitConfirm'));
     if (hud.gameState === 'PAUSED') {
       togglePause();
     }
   }, [hud.gameState, togglePause]);
 
-  const scopeKey = settingsOpen
-    ? 'modal:settings'
-    : scoreboardOpen
-      ? 'modal:scoreboard'
-      : exitConfirmOpen
-        ? 'modal:exit'
-        : appStage === 'cover'
-          ? 'stage:cover'
-          : appStage === 'hub'
-            ? `hub:${hubSubView}`
-            : `game:${hud.gameState}`;
+  const scopeKey =
+    topOverlay === 'settings'
+      ? 'modal:settings'
+      : topOverlay === 'scoreboard'
+        ? 'modal:scoreboard'
+        : topOverlay === 'exitConfirm'
+          ? 'modal:exit'
+          : appStage === 'cover'
+            ? 'stage:cover'
+            : appStage === 'hub'
+              ? `hub:${hubSubView}`
+              : `game:${hud.gameState}`;
 
   const handleControllerBack = useCallback(() => {
-    if (settingsOpen) {
-      setSettingsOpen(false);
-    } else if (scoreboardOpen) {
-      setScoreboardOpen(false);
-    } else if (exitConfirmOpen) {
+    if (topOverlay === 'exitConfirm') {
       handleCancelExitPrompt();
+    } else if (topOverlay !== null) {
+      popOverlay();
     } else if (appStage === 'hub') {
       if (hubSubView !== 'home') {
         setHubSubView('home');
@@ -208,26 +242,30 @@ export default function App() {
         setAppStage('cover');
       }
     } else if (appStage === 'game') {
-      if (hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED') {
+      if (
+        hud.gameState === 'PLAYING' ||
+        hud.gameState === 'PAUSED' ||
+        (hud.gameState === 'READY' && hud.level > 1)
+      ) {
         handleRequestExitPrompt();
       } else {
         handleExitToHub();
       }
     }
   }, [
-    settingsOpen,
-    scoreboardOpen,
-    exitConfirmOpen,
+    topOverlay,
+    popOverlay,
     appStage,
     hubSubView,
     hud.gameState,
+    hud.level,
     handleCancelExitPrompt,
     handleRequestExitPrompt,
     handleExitToHub,
   ]);
 
   const { gamepadConnected } = useControllerNavigation({
-    isPlaying: appStage === 'game' && hud.gameState === 'PLAYING',
+    isPlaying: appStage === 'game' && (hud.gameState === 'PLAYING' || hud.gameState === 'READY'),
     hasModalOpen,
     scopeKey,
     onGameDirection: queueDirection,
@@ -366,7 +404,7 @@ export default function App() {
         level: hud.level,
         incrementGames: isFirstSaveForRun,
       });
-    } else if (hud.gameState === 'PLAYING') {
+    } else if (hud.gameState === 'PLAYING' || hud.gameState === 'READY') {
       if (prev === 'TITLE_MENU' || prev === 'GAME_OVER' || !currentRunIdRef.current) {
         currentRunIdRef.current = `local-${Date.now()}`;
       }
@@ -451,111 +489,133 @@ export default function App() {
 
   const sortedLocalRecords = localScores.slice().sort((a, b) => b.score - a.score);
 
+  const baseStageInert = hasModalOpen && topOverlay !== 'exitConfirm';
+
   return (
     <div
-      className={`h-dvh w-screen overflow-hidden ${
+      className={`h-dvh w-full overflow-hidden ${
         appStage === 'game' ? 'bg-slate-950 text-slate-900' : 'bg-[#f6f5f0] text-slate-900'
       }`}
     >
-      {/* 1. Portada de entrada siempre a pantalla completa */}
-      {appStage === 'cover' && (
-        <CoverScreen
-          playerName={playerName}
-          onChangePlayerName={setPlayerName}
-          profiles={coverProfiles}
-          leaderBreed={leaderBreed}
-          muted={muted}
-          onToggleMute={handleAudioToggle}
-          onEnterWithProfile={handleEnterWithProfile}
-          onEnterAsGuest={handleEnterAsGuest}
-        />
-      )}
+      {/* Capa base de pantallas: queda inerte cuando hay un modal encima en la pila */}
+      <div className="h-full w-full min-w-0" inert={baseStageInert || undefined}>
+        {/* 1. Portada de entrada siempre a pantalla completa */}
+        {appStage === 'cover' && (
+          <CoverScreen
+            playerName={playerName}
+            onChangePlayerName={setPlayerName}
+            profiles={coverProfiles}
+            leaderBreed={leaderBreed}
+            muted={muted}
+            onToggleMute={handleAudioToggle}
+            onEnterWithProfile={handleEnterWithProfile}
+            onEnterAsGuest={handleEnterAsGuest}
+          />
+        )}
 
-      {/* 2. Ventana principal de opciones (Lobby tras crear o elegir cuenta) */}
-      {appStage === 'hub' && hubSubView === 'home' && (
-        <HubMenuView
-          playerName={playerName}
-          activeProfile={activePlayerProfile}
-          leaderBreed={leaderBreed}
-          selectedScenario={selectedStartScenario}
-          onSelectScenario={previewScenarioOnMenu}
-          onStartPlay={handleStartPlay}
-          onOpenArtGallery={() => setHubSubView('art')}
-          onOpenLayersView={() => setHubSubView('layers')}
-          onOpenScoreboard={() => setScoreboardOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onSwitchAccount={() => setAppStage('cover')}
-          muted={muted}
-          onToggleMute={handleAudioToggle}
-          gamepadConnected={gamepadConnected}
-        />
-      )}
+        {/* 2. Ventana principal de opciones (Lobby tras crear o elegir cuenta) */}
+        {appStage === 'hub' && hubSubView === 'home' && (
+          <HubMenuView
+            playerName={playerName}
+            activeProfile={activePlayerProfile}
+            leaderBreed={leaderBreed}
+            selectedScenario={selectedStartScenario}
+            onSelectScenario={previewScenarioOnMenu}
+            onStartPlay={handleStartPlay}
+            onOpenArtGallery={() => setHubSubView('art')}
+            onOpenLayersView={() => setHubSubView('layers')}
+            onOpenScoreboard={() => pushOverlay('scoreboard')}
+            onOpenSettings={() => pushOverlay('settings')}
+            onSwitchAccount={() => setAppStage('cover')}
+            muted={muted}
+            onToggleMute={handleAudioToggle}
+            gamepadConnected={gamepadConnected}
+          />
+        )}
 
-      {appStage === 'hub' && hubSubView === 'art' && (
-        <ArtGalleryView
-          leaderBreed={leaderBreed}
-          onSelectLeaderBreed={setLeaderBreed}
-          onPlayScenario={handleStartPlay}
-          onBackToGame={() => setHubSubView('home')}
-        />
-      )}
+        {appStage === 'hub' && hubSubView === 'art' && (
+          <ArtGalleryView
+            leaderBreed={leaderBreed}
+            onSelectLeaderBreed={setLeaderBreed}
+            onPlayScenario={handleStartPlay}
+            onBackToGame={() => setHubSubView('home')}
+          />
+        )}
 
-      {appStage === 'hub' && hubSubView === 'layers' && (
-        <LayersAndLevelsView onBackToGame={() => setHubSubView('home')} />
-      )}
+        {appStage === 'hub' && hubSubView === 'layers' && (
+          <LayersAndLevelsView onBackToGame={() => setHubSubView('home')} />
+        )}
 
-      {/* 3. Dentro del juego: barra superior por iconos y tablero al máximo de la pantalla */}
-      {appStage === 'game' && (
-        <GameBoardView
-          canvasRef={canvasRef}
-          hud={hud}
-          playerName={playerName}
-          muted={muted}
-          audioUnlocked={audioUnlocked}
-          exitConfirmOpen={exitConfirmOpen}
-          onConfirmExit={handleExitToHub}
-          onCancelExit={handleCancelExitPrompt}
-          onRequestExit={handleRequestExitPrompt}
-          onStartNewGame={handleStartPlay}
-          onStartNextLevel={startNextLevel}
-          onRetryCurrentLevel={retryCurrentLevel}
-          onTogglePause={togglePause}
-          onReturnToMenu={handleExitToHub}
-          onQueueDirection={queueDirection}
-          onToggleMute={handleAudioToggle}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
-      )}
+        {/* 3. Dentro del juego: barra superior por iconos y tablero al máximo de la pantalla */}
+        {appStage === 'game' && (
+          <GameBoardView
+            canvasRef={canvasRef}
+            hud={hud}
+            gridCols={gridCols}
+            gridRows={gridRows}
+            playerName={playerName}
+            muted={muted}
+            audioUnlocked={audioUnlocked}
+            exitConfirmOpen={exitConfirmOpen}
+            onConfirmExit={handleExitToHub}
+            onCancelExit={handleCancelExitPrompt}
+            onRequestExit={handleRequestExitPrompt}
+            onStartNewGame={handleStartPlay}
+            onStartNextLevel={startNextLevel}
+            onRetryCurrentLevel={retryCurrentLevel}
+            onTogglePause={togglePause}
+            onReturnToMenu={handleExitToHub}
+            onQueueDirection={queueDirection}
+            onToggleMute={handleAudioToggle}
+            onOpenSettings={() => pushOverlay('settings')}
+          />
+        )}
+      </div>
 
-      <SettingsModal
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        resolutionPreset={resolutionPreset}
-        onChangeResolutionPreset={setResolutionPreset}
-        leaderBreed={leaderBreed}
-        onChangeLeaderBreed={setLeaderBreed}
-        selectedScenario={selectedStartScenario}
-        onSelectScenario={previewScenarioOnMenu}
-        muted={muted}
-        onToggleMute={toggleMute}
-        musicEnabled={musicEnabled}
-        onToggleMusic={toggleMusic}
-        sfxEnabled={sfxEnabled}
-        onToggleSfx={toggleSfx}
-        onTestAudio={() => soundEngine.playTestSound()}
-        localPlayersCount={localProfiles.length}
-        localScoresCount={localScores.length}
-        onOpenScoreboard={() => setScoreboardOpen(true)}
-        onClearLocalData={handleClearLocalData}
-      />
-
-      <ScoreboardModal
-        isOpen={scoreboardOpen}
-        onClose={() => setScoreboardOpen(false)}
-        records={sortedLocalRecords}
-        profiles={localProfiles}
-        onClearLocalData={handleClearLocalData}
-      />
+      {overlayStack.map((overlayId) => {
+        const isTopLayer = topOverlay === overlayId;
+        if (overlayId === 'settings') {
+          return (
+            <SettingsModal
+              key="settings"
+              isOpen={settingsOpen}
+              isTopLayer={isTopLayer}
+              onClose={popOverlay}
+              resolutionPreset={resolutionPreset}
+              onChangeResolutionPreset={setResolutionPreset}
+              leaderBreed={leaderBreed}
+              onChangeLeaderBreed={setLeaderBreed}
+              selectedScenario={selectedStartScenario}
+              onSelectScenario={previewScenarioOnMenu}
+              muted={muted}
+              onToggleMute={toggleMute}
+              musicEnabled={musicEnabled}
+              onToggleMusic={toggleMusic}
+              sfxEnabled={sfxEnabled}
+              onToggleSfx={toggleSfx}
+              onTestAudio={() => soundEngine.playTestSound()}
+              localPlayersCount={localProfiles.length}
+              localScoresCount={localScores.length}
+              onOpenScoreboard={() => pushOverlay('scoreboard')}
+              onClearLocalData={handleClearLocalData}
+            />
+          );
+        }
+        if (overlayId === 'scoreboard') {
+          return (
+            <ScoreboardModal
+              key="scoreboard"
+              isOpen={scoreboardOpen}
+              isTopLayer={isTopLayer}
+              onClose={popOverlay}
+              records={sortedLocalRecords}
+              profiles={localProfiles}
+              onClearLocalData={handleClearLocalData}
+            />
+          );
+        }
+        return null;
+      })}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   drawCollectibleSprite,
   drawLeaderSprite,
@@ -24,6 +24,38 @@ interface LiveAssetPreviewProps {
 
 export function LiveAssetPreview({ asset, width, height, className = '' }: LiveAssetPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
+
+  const responsiveMode = className.trim().length > 0;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !responsiveMode) {
+      setMeasuredSize(null);
+      return;
+    }
+
+    const targetEl = canvas.parentElement ?? canvas;
+    const updateSize = () => {
+      const nextW = Math.round(canvas.clientWidth || targetEl.clientWidth);
+      const nextH = Math.round(canvas.clientHeight || targetEl.clientHeight);
+      if (nextW > 0 && nextH > 0) {
+        setMeasuredSize((prev) =>
+          prev && prev.width === nextW && prev.height === nextH
+            ? prev
+            : { width: nextW, height: nextH }
+        );
+      }
+    };
+
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(targetEl);
+    return () => ro.disconnect();
+  }, [responsiveMode]);
+
+  const drawWidth = responsiveMode && measuredSize ? measuredSize.width : width;
+  const drawHeight = responsiveMode && measuredSize ? measuredSize.height : height;
 
   useEffect(() => {
     let rafId = 0;
@@ -33,31 +65,40 @@ export function LiveAssetPreview({ asset, width, height, className = '' }: LiveA
         const ctx = canvas.getContext('2d');
         if (ctx) {
           const dpr = window.devicePixelRatio || 1;
-          if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-            canvas.width = width * dpr;
-            canvas.height = height * dpr;
+          const targetW = Math.max(1, Math.round(drawWidth * dpr));
+          const targetH = Math.max(1, Math.round(drawHeight * dpr));
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
           }
           ctx.save();
           ctx.scale(dpr, dpr);
-          ctx.clearRect(0, 0, width, height);
+          ctx.clearRect(0, 0, drawWidth, drawHeight);
 
           if (asset.kind === 'scenario') {
-            const cellSize = Math.floor(width / 6);
-            const cols = Math.ceil(width / cellSize);
-            const rows = Math.ceil(height / cellSize);
+            const cellSize = Math.max(22, Math.floor(Math.min(drawWidth / 5.5, drawHeight / 2.2)));
+            const cols = Math.max(1, Math.ceil(drawWidth / cellSize));
+            const rows = Math.max(1, Math.ceil(drawHeight / cellSize));
             drawScenarioBackground(ctx, asset.scenario, cols, rows, cellSize, nowMs);
             drawMudObstacle(
               ctx,
-              { id: 1, x: Math.floor(cols * 0.72), y: Math.floor(rows * 0.62), seed: 2.4, variant: 0 },
+              { id: 1, x: Math.max(1, Math.floor(cols * 0.72)), y: Math.max(0, Math.floor(rows * 0.58)), seed: 2.4, variant: 0 },
               asset.scenario,
               cellSize,
               nowMs
             );
-            drawCollectibleSprite(ctx, 'bone', width * 0.56, height * 0.38, cellSize / 44, nowMs);
+            drawCollectibleSprite(
+              ctx,
+              'bone',
+              drawWidth * 0.56,
+              drawHeight * 0.38,
+              cellSize / 44,
+              nowMs
+            );
             drawLeaderSprite(
               ctx,
-              width * 0.34,
-              height * 0.55,
+              drawWidth * 0.34,
+              drawHeight * 0.55,
               -0.15,
               cellSize / 44,
               nowMs,
@@ -65,11 +106,11 @@ export function LiveAssetPreview({ asset, width, height, className = '' }: LiveA
               asset.leaderBreed ?? 'poodle'
             );
           } else if (asset.kind === 'leader') {
-            const scale = Math.min(width, height) / 48;
+            const scale = Math.min(drawWidth, drawHeight) / 48;
             drawLeaderSprite(
               ctx,
-              width * 0.44,
-              height * 0.5,
+              drawWidth * 0.44,
+              drawHeight * 0.5,
               0,
               scale,
               nowMs,
@@ -77,26 +118,33 @@ export function LiveAssetPreview({ asset, width, height, className = '' }: LiveA
               asset.breed ?? 'poodle'
             );
           } else if (asset.kind === 'puppy') {
-            const scale = Math.min(width, height) / 46;
+            const scale = Math.min(drawWidth, drawHeight) / 46;
             drawPuppySprite(
               ctx,
               asset.breed,
               asset.collarColor,
-              width * 0.45,
-              height * 0.5,
+              drawWidth * 0.45,
+              drawHeight * 0.5,
               0,
               0,
               scale,
               nowMs
             );
           } else if (asset.kind === 'collectible') {
-            const scale = Math.min(width, height) / 40;
+            const scale = Math.min(drawWidth, drawHeight) / 40;
             const bob = Math.sin(nowMs * 0.004) * 2;
-            drawCollectibleSprite(ctx, asset.type, width * 0.5, height * 0.5 + bob, scale, nowMs);
+            drawCollectibleSprite(
+              ctx,
+              asset.type,
+              drawWidth * 0.5,
+              drawHeight * 0.5 + bob,
+              scale,
+              nowMs
+            );
           } else if (asset.kind === 'mud') {
-            const cellSize = Math.min(width, height) * 0.9;
+            const cellSize = Math.min(drawWidth, drawHeight) * 0.9;
             ctx.save();
-            ctx.translate((width - cellSize) / 2, (height - cellSize) / 2);
+            ctx.translate((drawWidth - cellSize) / 2, (drawHeight - cellSize) / 2);
             drawMudObstacle(
               ctx,
               { id: 1, x: 0, y: 0, seed: 1.7, variant: 0 },
@@ -114,13 +162,13 @@ export function LiveAssetPreview({ asset, width, height, className = '' }: LiveA
     };
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [asset, width, height]);
+  }, [asset, drawWidth, drawHeight]);
 
   return (
     <canvas
       ref={canvasRef}
-      style={{ width, height }}
-      className={className}
+      style={responsiveMode ? undefined : { width, height }}
+      className={responsiveMode ? `block max-w-full ${className}` : 'block max-w-full'}
       aria-hidden="true"
     />
   );

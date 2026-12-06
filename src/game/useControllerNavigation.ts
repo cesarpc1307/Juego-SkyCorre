@@ -27,9 +27,15 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const selector =
     'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])';
   return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+    if (el.closest('[inert]')) return false;
     const rect = el.getBoundingClientRect();
     return rect.width > 0 && rect.height > 0 && el.offsetParent !== null;
   });
+}
+
+function focusElementSafely(el: HTMLElement): void {
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function focusDefaultInContainer(container: HTMLElement): void {
@@ -37,8 +43,7 @@ function focusDefaultInContainer(container: HTMLElement): void {
   if (focusables.length === 0) return;
   const preferred =
     focusables.find((el) => el.dataset.defaultFocus === 'true') ?? focusables[0];
-  preferred.focus({ preventScroll: true });
-  preferred.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  focusElementSafely(preferred);
 }
 
 function computeAxisOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
@@ -70,13 +75,23 @@ export function useControllerNavigation({
     onBack,
   };
 
+  const scopeStackRef = useRef<string[]>([]);
+  const savedFocusByScopeRef = useRef<Map<string, HTMLElement>>(new Map());
+  const currentScopeKeyRef = useRef<string>(scopeKey);
+  currentScopeKeyRef.current = scopeKey;
+
   const navigateSpatially = useCallback((dir: Direction) => {
     const container = getActiveFocusContainer();
     const focusables = getFocusableElements(container);
     if (focusables.length === 0) return;
 
     const active = document.activeElement as HTMLElement | null;
-    if (!active || !container.contains(active) || !focusables.includes(active)) {
+    if (
+      !active ||
+      active === document.body ||
+      !container.contains(active) ||
+      !focusables.includes(active)
+    ) {
       soundEngine.unlock();
       focusDefaultInContainer(container);
       return;
@@ -153,8 +168,14 @@ export function useControllerNavigation({
   const activateFocusedElement = useCallback(() => {
     soundEngine.unlock();
     const container = getActiveFocusContainer();
+    const focusables = getFocusableElements(container);
     const active = document.activeElement as HTMLElement | null;
-    if (!active || !container.contains(active)) {
+    if (
+      !active ||
+      active === document.body ||
+      !container.contains(active) ||
+      !focusables.includes(active)
+    ) {
       focusDefaultInContainer(container);
       return;
     }
@@ -180,29 +201,103 @@ export function useControllerNavigation({
     active.click();
   }, []);
 
-  // Reenfocar automáticamente cuando cambian modales, confirmación anidada o vistas
+  // Registrar el último elemento enfocado dentro del ámbito activo para restaurarlo al volver (pila de pantallas)
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const { isPlaying: playing, hasModalOpen: modalOpen } = optionsRef.current;
+      if (playing && !modalOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || target === document.body) return;
+      const container = getActiveFocusContainer();
+      if (container.contains(target) && !target.closest('[inert]')) {
+        savedFocusByScopeRef.current.set(currentScopeKeyRef.current, target);
+      }
+    };
+
+    const onPointerUp = () => {
+      const { isPlaying: playing, hasModalOpen: modalOpen } = optionsRef.current;
+      if (playing && !modalOpen) return;
+      requestAnimationFrame(() => {
+        const container = getActiveFocusContainer();
+        const focusables = getFocusableElements(container);
+        if (focusables.length === 0) return;
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          !active ||
+          active === document.body ||
+          !container.contains(active) ||
+          !focusables.includes(active)
+        ) {
+          const saved = savedFocusByScopeRef.current.get(currentScopeKeyRef.current);
+          if (saved && saved.isConnected && focusables.includes(saved)) {
+            focusElementSafely(saved);
+          } else {
+            focusDefaultInContainer(container);
+          }
+        }
+      });
+    };
+
+    window.addEventListener('focusin', onFocusIn, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    return () => {
+      window.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+    };
+  }, []);
+
+  // Pila de pantallas y reenfoque automático sin dejar nunca el foco perdido en document.body
   useEffect(() => {
     if (isPlaying && !hasModalOpen) return;
 
+    const stack = scopeStackRef.current;
+    const existingIdx = stack.lastIndexOf(scopeKey);
+    const isReturningPop = existingIdx >= 0 && existingIdx < stack.length - 1;
+
+    if (isReturningPop) {
+      stack.splice(existingIdx + 1);
+    } else if (stack[stack.length - 1] !== scopeKey) {
+      stack.push(scopeKey);
+      if (stack.length > 16) {
+        stack.shift();
+      }
+    }
+
     let lastScopeEl: HTMLElement | null = null;
-    const syncFocus = () => {
+    const syncFocus = (allowSavedRestore: boolean) => {
       const container = getActiveFocusContainer();
+      const focusables = getFocusableElements(container);
+      if (focusables.length === 0) return;
+
       const active = document.activeElement as HTMLElement | null;
-      if (container !== lastScopeEl || !active || !container.contains(active)) {
+      const activeIsValid =
+        active !== null &&
+        active !== document.body &&
+        container.contains(active) &&
+        focusables.includes(active);
+
+      if (container !== lastScopeEl || !activeIsValid) {
         lastScopeEl = container;
+        if (allowSavedRestore && isReturningPop) {
+          const saved = savedFocusByScopeRef.current.get(scopeKey);
+          if (saved && saved.isConnected && container.contains(saved) && focusables.includes(saved)) {
+            focusElementSafely(saved);
+            return;
+          }
+        }
         focusDefaultInContainer(container);
       }
     };
 
-    const raf = requestAnimationFrame(syncFocus);
+    const raf = requestAnimationFrame(() => syncFocus(true));
     const observer = new MutationObserver(() => {
-      requestAnimationFrame(syncFocus);
+      requestAnimationFrame(() => syncFocus(false));
     });
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-focus-scope'],
+      attributeFilter: ['data-focus-scope', 'inert'],
     });
 
     return () => {
@@ -252,6 +347,25 @@ export function useControllerNavigation({
       }
 
       if (playing && !modalOpen) return;
+
+      // Atrapar Tab / Shift+Tab dentro del contenedor o modal activo
+      if (e.key === 'Tab') {
+        const container = getActiveFocusContainer();
+        const focusables = getFocusableElements(container);
+        if (focusables.length > 0) {
+          e.preventDefault();
+          const currentIdx = active ? focusables.indexOf(active) : -1;
+          const nextIdx = e.shiftKey
+            ? currentIdx <= 0
+              ? focusables.length - 1
+              : currentIdx - 1
+            : currentIdx === -1 || currentIdx >= focusables.length - 1
+              ? 0
+              : currentIdx + 1;
+          focusElementSafely(focusables[nextIdx]);
+          return;
+        }
+      }
 
       if (isTextInput) {
         const inputEl = active as HTMLInputElement;

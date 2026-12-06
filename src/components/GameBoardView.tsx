@@ -1,7 +1,12 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Check,
   Flag,
+  Hand,
   Heart,
   LogOut,
   Pause,
@@ -15,13 +20,14 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { GRID_COLS, GRID_ROWS } from '../game/levels';
 import { SCENARIOS } from '../game/scenarios';
 import type { Direction, GameHudSnapshot, ScenarioId } from '../game/types';
 
 interface GameBoardViewProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   hud: GameHudSnapshot;
+  gridCols: number;
+  gridRows: number;
   playerName: string;
   muted: boolean;
   audioUnlocked: boolean;
@@ -42,6 +48,8 @@ interface GameBoardViewProps {
 export function GameBoardView({
   canvasRef,
   hud,
+  gridCols,
+  gridRows,
   playerName,
   muted,
   audioUnlocked,
@@ -58,188 +66,278 @@ export function GameBoardView({
   onToggleMute,
   onOpenSettings,
 }: GameBoardViewProps) {
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [boardSize, setBoardSize] = useState<{ width: number; height: number } | null>(null);
   const scenarioPalette = SCENARIOS[hud.scenario];
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
-    const touch = e.touches[0];
-    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  // Medir con exactitud el área disponible en píxeles para aprovechar toda la pantalla sin estorbos
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      const availW = Math.max(120, el.clientWidth - padX);
+      const availH = Math.max(120, el.clientHeight - padY);
+
+      const scale = Math.min(availW / gridCols, availH / gridRows);
+      setBoardSize({
+        width: Math.floor(scale * gridCols),
+        height: Math.floor(scale * gridRows),
+      });
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, [gridCols, gridRows]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (hud.gameState !== 'PLAYING' && hud.gameState !== 'READY') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    swipeOriginRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
   };
 
-  const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
-    if (!touchStartRef.current) return;
-    const touch = e.changedTouches[0];
-    const dx = touch.clientX - touchStartRef.current.x;
-    const dy = touch.clientY - touchStartRef.current.y;
-    touchStartRef.current = null;
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const origin = swipeOriginRef.current;
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+      swipeOriginRef.current = null;
+      return;
+    }
 
+    const dx = e.clientX - origin.x;
+    const dy = e.clientY - origin.y;
     if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+
     if (Math.abs(dx) > Math.abs(dy)) {
       onQueueDirection(dx > 0 ? 'RIGHT' : 'LEFT');
     } else {
       onQueueDirection(dy > 0 ? 'DOWN' : 'UP');
     }
+
+    // Reiniciar punto de referencia para permitir giros continuos sin levantar el dedo
+    swipeOriginRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
   };
 
+  const handlePointerEnd = (e: React.PointerEvent<HTMLElement>) => {
+    if (swipeOriginRef.current?.pointerId === e.pointerId) {
+      swipeOriginRef.current = null;
+    }
+  };
+
+  const hasActiveStateOverlay =
+    exitConfirmOpen || (hud.gameState !== 'PLAYING' && hud.gameState !== 'READY');
+
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-slate-950 select-none">
-      {/* Banner superior compacto por iconos (sin saltos ni scroll) */}
-      <header className="shrink-0 border-b border-white/10 bg-slate-900/95 px-2.5 text-white sm:px-5">
-        <div className="flex h-11 w-full items-center justify-between gap-2">
-          {/* Métricas por iconos */}
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
-            <div
-              className="flex items-center gap-1"
-              title={`Nivel ${hud.level} · ${scenarioPalette.name}`}
-              aria-label={`Nivel ${hud.level}`}
-            >
-              <Flag className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
-              <span className="font-mono text-xs font-bold tabular-nums sm:text-sm">
-                {hud.level}
-              </span>
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-slate-950 select-none">
+      {/* Zona de juego + HUD: inerte cuando un diálogo o pausa cubre el tablero */}
+      <div
+        inert={hasActiveStateOverlay || undefined}
+        className="flex flex-1 min-h-0 w-full flex-col overflow-hidden"
+      >
+        {/* Banner superior compacto por iconos con áreas seguras y botones cómodos en tablet */}
+        <header className="safe-pt safe-px shrink-0 border-b border-white/10 bg-slate-900/95 px-2 text-white sm:px-5">
+          <div className="flex h-11 sm:h-13 compact-tablet:h-11 short-landscape:h-9 tv-large:h-14 w-full items-center justify-between gap-1.5 sm:gap-3">
+            {/* Métricas por iconos */}
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4 tv-large:gap-6">
+              <div
+                className="flex items-center gap-0.5 sm:gap-1.5"
+                title={`Nivel ${hud.level} · ${scenarioPalette.name}`}
+                aria-label={`Nivel ${hud.level}`}
+              >
+                <Flag className="h-3.5 w-3.5 sm:h-4 sm:w-4 tv-large:h-5 tv-large:w-5 shrink-0 text-sky-400" aria-hidden="true" />
+                <span className="font-mono text-[11px] font-bold tabular-nums sm:text-sm tv-large:text-lg">
+                  {hud.level}
+                </span>
+              </div>
+
+              <div
+                className="flex items-center gap-0.5 sm:gap-1.5"
+                title={`Puntos: ${hud.score}`}
+                aria-label={`${hud.score} puntos`}
+              >
+                <Trophy className="h-3.5 w-3.5 sm:h-4 sm:w-4 tv-large:h-5 tv-large:w-5 shrink-0 text-amber-400" aria-hidden="true" />
+                <span className="font-mono text-[11px] font-bold tabular-nums sm:text-sm tv-large:text-lg">
+                  {hud.score}
+                </span>
+              </div>
+
+              <div
+                className="flex items-center gap-0.5 sm:gap-1.5"
+                title={`Meta del nivel: ${hud.collectedInLevel} de ${hud.targetInLevel}`}
+                aria-label={`Meta ${hud.collectedInLevel} de ${hud.targetInLevel}`}
+              >
+                <Target className="h-3.5 w-3.5 sm:h-4 sm:w-4 tv-large:h-5 tv-large:w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+                <span className="font-mono text-[11px] font-bold tabular-nums sm:text-sm tv-large:text-lg">
+                  {hud.collectedInLevel}/{hud.targetInLevel}
+                </span>
+              </div>
+
+              <div
+                className="flex items-center gap-0.5 sm:gap-1"
+                aria-label={`Vidas: ${hud.lives} de ${hud.maxLives}`}
+                title={`${hud.lives} de ${hud.maxLives} vidas`}
+              >
+                {Array.from({ length: hud.maxLives }).map((_, idx) => {
+                  const active = idx < hud.lives;
+                  return (
+                    <Heart
+                      key={idx}
+                      className={`h-3 w-3 sm:h-4 sm:w-4 tv-large:h-5 tv-large:w-5 ${
+                        active ? 'fill-rose-500 text-rose-500' : 'fill-slate-800 text-slate-700'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Ranura fija para efecto especial activo */}
+              <div
+                className={`hidden md:flex h-6 w-14 items-center justify-center gap-1 rounded-md text-[11px] tv-large:text-sm font-bold transition-opacity ${
+                  hud.activeEffect
+                    ? 'bg-amber-500/20 text-amber-300 opacity-100'
+                    : 'opacity-0 pointer-events-none'
+                }`}
+                aria-hidden={!hud.activeEffect}
+              >
+                {hud.activeEffect?.type === 'TURBO_DASH' ? (
+                  <>
+                    <Zap className="h-3 w-3 shrink-0" />
+                    <span>x2</span>
+                  </>
+                ) : (
+                  <Sparkles className="h-3 w-3 shrink-0" />
+                )}
+              </div>
             </div>
 
-            <div
-              className="flex items-center gap-1"
-              title={`Puntos: ${hud.score}`}
-              aria-label={`${hud.score} puntos`}
-            >
-              <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
-              <span className="font-mono text-xs font-bold tabular-nums sm:text-sm">
-                {hud.score}
-              </span>
-            </div>
+            {/* Botones de acción por iconos */}
+            <div className="flex items-center gap-1 shrink-0 sm:gap-1.5">
 
-            <div
-              className="flex items-center gap-1"
-              title={`Meta del nivel: ${hud.collectedInLevel} de ${hud.targetInLevel}`}
-              aria-label={`Meta ${hud.collectedInLevel} de ${hud.targetInLevel}`}
-            >
-              <Target className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-              <span className="font-mono text-xs font-bold tabular-nums sm:text-sm">
-                {hud.collectedInLevel}/{hud.targetInLevel}
-              </span>
-            </div>
-
-            <div
-              className="flex items-center gap-0.5 sm:gap-1"
-              aria-label={`Vidas: ${hud.lives} de ${hud.maxLives}`}
-              title={`${hud.lives} de ${hud.maxLives} vidas`}
-            >
-              {Array.from({ length: hud.maxLives }).map((_, idx) => {
-                const active = idx < hud.lives;
-                return (
-                  <Heart
-                    key={idx}
-                    className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${
-                      active ? 'fill-rose-500 text-rose-500' : 'fill-slate-800 text-slate-700'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Ranura fija para efecto especial activo (sin mover elementos) */}
-            <div
-              className={`hidden xs:flex h-6 w-12 sm:w-14 items-center justify-center gap-1 rounded-md text-[11px] font-bold transition-opacity ${
-                hud.activeEffect
-                  ? 'bg-amber-500/20 text-amber-300 opacity-100'
-                  : 'opacity-0 pointer-events-none'
-              }`}
-              aria-hidden={!hud.activeEffect}
-            >
-              {hud.activeEffect?.type === 'TURBO_DASH' ? (
-                <>
-                  <Zap className="h-3 w-3 shrink-0" />
-                  <span>x2</span>
-                </>
-              ) : (
-                <Sparkles className="h-3 w-3 shrink-0" />
+              {(hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED') && (
+                <button
+                  type="button"
+                  onClick={onTogglePause}
+                  aria-label={hud.gameState === 'PAUSED' ? 'Continuar partida' : 'Pausar partida'}
+                  title={hud.gameState === 'PAUSED' ? 'Continuar (Espacio)' : 'Pausar (Espacio)'}
+                  className="inline-flex h-8 w-8 sm:h-10 sm:w-10 compact-tablet:h-9 compact-tablet:w-9 short-landscape:h-8 short-landscape:w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white transition-colors hover:bg-white/15 cursor-pointer"
+                >
+                  {hud.gameState === 'PAUSED' ? (
+                    <Play className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+                  ) : (
+                    <Pause className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+                  )}
+                </button>
               )}
-            </div>
-          </div>
 
-          {/* Botones de acción por iconos */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {(hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED') && (
               <button
                 type="button"
-                onClick={onTogglePause}
-                aria-label={hud.gameState === 'PAUSED' ? 'Continuar partida' : 'Pausar partida'}
-                title={hud.gameState === 'PAUSED' ? 'Continuar (Espacio)' : 'Pausar (Espacio)'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white transition-colors hover:bg-white/15 cursor-pointer"
+                onClick={onToggleMute}
+                aria-label={
+                  muted
+                    ? 'Activar sonido'
+                    : !audioUnlocked
+                      ? 'Activar audio'
+                      : 'Silenciar sonido'
+                }
+                title={muted ? 'Activar sonido' : 'Silenciar sonido'}
+                className={`inline-flex h-8 w-8 sm:h-10 sm:w-10 compact-tablet:h-9 compact-tablet:w-9 short-landscape:h-8 short-landscape:w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                  !audioUnlocked && !muted
+                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                    : 'border-white/15 bg-white/5 text-white hover:bg-white/15'
+                }`}
               >
-                {hud.gameState === 'PAUSED' ? (
-                  <Play className="h-4 w-4" />
+                {muted ? (
+                  <VolumeX className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
                 ) : (
-                  <Pause className="h-4 w-4" />
+                  <Volume2 className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
                 )}
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={
-                muted
-                  ? 'Activar sonido'
-                  : !audioUnlocked
-                    ? 'Activar audio'
-                    : 'Silenciar sonido'
-              }
-              title={muted ? 'Activar sonido' : 'Silenciar sonido'}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                !audioUnlocked && !muted
-                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                  : 'border-white/15 bg-white/5 text-white hover:bg-white/15'
-              }`}
-            >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label="Configuraciones"
+                title="Configuraciones"
+                className="inline-flex h-8 w-8 sm:h-10 sm:w-10 compact-tablet:h-9 compact-tablet:w-9 short-landscape:h-8 short-landscape:w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white transition-colors hover:bg-white/15 cursor-pointer"
+              >
+                <Settings className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+              </button>
 
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="Configuraciones"
-              title="Configuraciones"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white transition-colors hover:bg-white/15 cursor-pointer"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onRequestExit}
-              aria-label="Salir de la partida"
-              title="Salir de la partida (Esc)"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/15 text-rose-200 transition-colors hover:bg-rose-500/30 cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={onRequestExit}
+                aria-label="Salir de la partida"
+                title="Salir de la partida (Esc)"
+                className="inline-flex h-8 w-8 sm:h-10 sm:w-10 compact-tablet:h-9 compact-tablet:w-9 short-landscape:h-8 short-landscape:w-8 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/15 text-rose-200 transition-colors hover:bg-rose-500/30 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+              </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Ventana de juego al tamaño máximo posible de la pantalla (sin catálogo lateral ni scroll) */}
-      <div
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className="flex flex-1 min-h-0 w-full items-center justify-center p-1.5 sm:p-3 touch-none"
-      >
+        {/* Ventana de juego medida exactamente en píxeles para que siempre quepa completa */}
         <div
-          className="flex h-full w-full items-center justify-center"
-          style={{ containerType: 'size' }}
+          ref={stageRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          className="safe-pb safe-px relative flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden p-1 sm:p-2 touch-none"
         >
           <div
             className="relative overflow-hidden rounded-xl border-2 sm:border-4 bg-white shadow-2xl"
             style={{
               borderColor: scenarioPalette.borderFrame,
-              width: `min(100cqw, calc(100cqh * ${GRID_COLS} / ${GRID_ROWS}))`,
-              height: `min(100cqh, calc(100cqw * ${GRID_ROWS} / ${GRID_COLS}))`,
+              width: boardSize ? `${boardSize.width}px` : '100%',
+              height: boardSize ? `${boardSize.height}px` : '100%',
             }}
           >
             <canvas ref={canvasRef} className="block h-full w-full touch-none select-none" />
           </div>
+
+          {/* Modal transparente de inicio: desaparece e inicia la partida con el primer movimiento */}
+          {hud.gameState === 'READY' && !exitConfirmOpen && (
+            <div
+              className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-slate-950/20 p-4"
+              aria-live="polite"
+            >
+              <div className="flex max-w-[290px] sm:max-w-xs flex-col items-center rounded-3xl border border-white/30 bg-slate-950/55 px-5 py-4 sm:px-6 sm:py-5 text-center text-white shadow-2xl backdrop-blur-[3px]">
+                <div className="relative flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-full border border-white/25 bg-white/10">
+                  <ArrowUp className="absolute top-2 h-4 w-4 text-amber-300/90" aria-hidden="true" />
+                  <ArrowRight className="absolute right-2 h-4 w-4 text-amber-300/90" aria-hidden="true" />
+                  <ArrowDown className="absolute bottom-2 h-4 w-4 text-amber-300/90" aria-hidden="true" />
+                  <ArrowLeft className="absolute left-2 h-4 w-4 text-amber-300/90" aria-hidden="true" />
+
+                  <div className="h-10 w-10 rounded-full border border-dashed border-white/35" aria-hidden="true" />
+                  <Hand
+                    className="animate-swipe-hand absolute h-9 w-9 sm:h-10 sm:w-10 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]"
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <h2 className="mt-3 font-display text-base sm:text-lg font-bold tracking-tight text-white">
+                  Desliza el dedo para mover
+                </h2>
+                <p className="mt-1 text-xs sm:text-sm leading-snug text-white/85">
+                  Haz tu primer movimiento para empezar a jugar
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -247,9 +345,9 @@ export function GameBoardView({
       {hud.gameState === 'PAUSED' && !exitConfirmOpen && (
         <div
           data-focus-scope="overlay"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+          className="safe-p fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
             <h2 className="text-xl font-bold text-slate-900">Juego en Pausa</h2>
             <p className="mt-1 text-xs text-slate-600">
               {playerName.trim() || 'Invitado'} · Nivel {hud.level} · {hud.score} pts
@@ -288,9 +386,9 @@ export function GameBoardView({
       {hud.gameState === 'LIFE_LOST' && !exitConfirmOpen && (
         <div
           data-focus-scope="overlay"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+          className="safe-p fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
             <div className="mb-2 flex items-center justify-center gap-1.5">
               {Array.from({ length: hud.maxLives }).map((_, idx) => {
                 const active = idx < hud.lives;
@@ -345,9 +443,9 @@ export function GameBoardView({
       {hud.gameState === 'LEVEL_COMPLETE' && !exitConfirmOpen && (
         <div
           data-focus-scope="overlay"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+          className="safe-p fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
             <p className="text-xs font-semibold text-emerald-700">Objetivo cumplido</p>
             <h2 className="mt-1 text-xl font-bold text-slate-900 sm:text-2xl">
               ¡Nivel {hud.level} Superado!
@@ -377,9 +475,9 @@ export function GameBoardView({
       {hud.gameState === 'GAME_OVER' && !exitConfirmOpen && (
         <div
           data-focus-scope="overlay"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+          className="safe-p fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
             <p className="text-xs font-semibold text-rose-700">
               Fin del paseo · {playerName.trim() || 'Invitado'}
             </p>
@@ -431,9 +529,9 @@ export function GameBoardView({
       {hud.gameState === 'TITLE_MENU' && !exitConfirmOpen && (
         <div
           data-focus-scope="overlay"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+          className="safe-p fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-900/10 bg-white p-5 text-center shadow-2xl">
             <h2 className="text-xl font-bold text-slate-900">Sky Corre</h2>
             <div className="mt-4 flex gap-2">
               <button
@@ -461,12 +559,12 @@ export function GameBoardView({
       {exitConfirmOpen && (
         <div
           data-focus-scope="modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]"
+          className="safe-p fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-[2px]"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-exit-game-title"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-slate-900/10 bg-white p-6 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-slate-900/10 bg-white p-6 text-center shadow-2xl">
             <h2 id="confirm-exit-game-title" className="text-xl font-bold text-slate-900">
               ¿Deseas salir de la partida?
             </h2>
