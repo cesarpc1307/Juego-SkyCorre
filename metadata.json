@@ -1,0 +1,6 @@
+{
+  "name": "Sky Corre",
+  "description": "Juego arcade tipo Snake protagonizado por Sky, una French Poodle blanca, y sus amigos perritos a través de un jardín soleado, un parque de diversiones y una playa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
